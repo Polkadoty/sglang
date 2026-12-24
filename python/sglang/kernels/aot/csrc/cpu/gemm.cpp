@@ -438,6 +438,7 @@ void weight_packed_linear_kernel_impl(
     const float* __restrict__ mat2,
     const float* __restrict__ bias,
     const scalar_t* __restrict__ post_mul_mat,
+    int64_t post_mul_strideM,
     int64_t M,
     int64_t N,
     int64_t K,
@@ -484,7 +485,7 @@ void weight_packed_linear_kernel_impl(
                 out + mb_start * out_strideM + nb_start + m * out_strideM,
                 Ctmp + m * BLOCK_N,
                 bias + nb_start,
-                post_mul_mat + mb_start * out_strideM + m * out_strideM,
+                post_mul_mat + (mb_start + m) * post_mul_strideM,
                 out_strideM);
           }
         } else {
@@ -695,6 +696,7 @@ weight_packed_linear(at::Tensor& mat1, at::Tensor& mat2, const std::optional<at:
           packed_w.data_ptr<float>(),
           bias_data,
           nullptr,
+          /* post_mul_strideM */ 0,
           M,
           N,
           K,
@@ -720,9 +722,9 @@ weight_packed_linear(at::Tensor& mat1, at::Tensor& mat2, const std::optional<at:
 
 // mat1         : [M, K]
 // mat2         : [K, 1]
-// post_mul_mat : [M, K]
-// bias         : [N]
-// out          : [M, N]
+// post_mul_mat : [M, D]
+// bias         : [1]
+// out          : [M, D]
 //
 at::Tensor fused_linear_sigmoid_mul(
     at::Tensor& mat1,
@@ -741,6 +743,9 @@ at::Tensor fused_linear_sigmoid_mul(
   CHECK_INPUT(mat2);
   CHECK_DIM(2, mat1);
   CHECK_DIM(2, mat2);
+  CHECK_DIM(2, post_mul_mat);
+  CHECK_LAST_DIM_CONTIGUOUS_INPUT(post_mul_mat);
+  CHECK_EQ(post_mul_mat.size(0), M);
 
   int64_t out_strideM = post_mul_mat.size(1);
   int64_t mat1_strideM = mat1.stride(0);
@@ -765,6 +770,7 @@ at::Tensor fused_linear_sigmoid_mul(
         packed_w.data_ptr<float>(),
         bias_data,
         post_mul_mat.data_ptr<scalar_t>(),
+        post_mul_mat.stride(0),
         M,
         N,
         K,

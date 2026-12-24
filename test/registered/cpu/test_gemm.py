@@ -113,6 +113,18 @@ class TestGemm(CustomTestCase):
         atol = rtol = precision[ref.dtype]
         torch.testing.assert_close(ref, out, atol=atol, rtol=rtol)
 
+    def test_fused_linear_sigmoid_mul_strided_rows(self):
+        """A column slice must gate the same rows as its contiguous copy."""
+        m, k = 33, 512
+        x = torch.zeros(m, k, dtype=torch.bfloat16)
+        weight = torch.zeros(1, k, dtype=x.dtype)
+        packed = torch.ops.sgl_kernel.convert_weight_packed(weight)
+        post = torch.arange(m * 64).reshape(m, 64).to(x.dtype)[:, 8:40]
+        fused = torch.ops.sgl_kernel.fused_linear_sigmoid_mul
+        result = fused(x, packed, None, True, post)
+        expected = fused(x, packed, None, True, post.contiguous())
+        torch.testing.assert_close(result, expected)
+
     @parametrize(M=[2, 128], N=[32 * 12], K=[32 * 17], has_bias=[False, True])
     def test_int8_gemm(self, M, N, K, has_bias):
         dtype = torch.bfloat16
